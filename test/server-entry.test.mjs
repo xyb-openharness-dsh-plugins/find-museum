@@ -51,3 +51,23 @@ test("服务端每条入口先做宿主连接鉴权，不可用时失败关闭",
   ok.routes[0].handler({}, {});
   assert.equal(ok.handled(), 1);
 });
+
+test("新版路由仅接受有效 owner，不回退到旧鉴权", () => {
+  const f = fixture({ requestRejection: () => assert.fail("legacy fallback") });
+  const route = f.routes[0];
+  assert.equal(route.auth, "required");
+  const peer = { principal: { kind: "owner" }, signal: new AbortController().signal };
+  for (const [identity, expected] of [
+    [null, 401],
+    [{ principal: peer.principal }, 401],
+    [{ ...peer, signal: AbortSignal.abort() }, 401],
+    [{ ...peer, principal: { kind: "guest" } }, 403],
+  ]) {
+    let status;
+    route.handler({}, { writeHead: s => (status = s), end() {} }, identity);
+    assert.equal(status, expected);
+    assert.equal(f.handled(), 0);
+  }
+  route.handler({}, {}, peer);
+  assert.equal(f.handled(), 1);
+});
